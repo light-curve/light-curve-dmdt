@@ -62,7 +62,9 @@ where
 }
 
 /// Float trait for [ErrorFunction], implemented for [f32] and [f64] only
-pub trait ErfFloat: Float + ApproxInto<usize, RoundToZero> + num_traits::Float {
+pub trait ErfFloat:
+    Float + ApproxInto<usize, RoundToZero> + num_traits::Float + num_traits::AsPrimitive<usize>
+{
     const SQRT_2_ERFINV_UNITY_MINUS_EPS: Self;
 
     fn libm_erf(self) -> Self;
@@ -80,7 +82,7 @@ pub trait ErfFloat: Float + ApproxInto<usize, RoundToZero> + num_traits::Float {
                 let idx =
                     (x - Self::X_FOR_ERF_EPS_1OVER1E3[0]) * Self::INVERSED_DX_FOR_ERF_EPS_1OVER1E3;
                 let alpha = idx.fract();
-                let idx: usize = idx.approx_by::<RoundToZero>().unwrap();
+                let idx = usize::min(idx.as_(), 63);
                 Self::Y_FOR_ERF_EPS_1OVER1E3[idx] * (Self::one() - alpha)
                     + Self::Y_FOR_ERF_EPS_1OVER1E3[usize::min(idx + 1, 63)] * alpha
             }

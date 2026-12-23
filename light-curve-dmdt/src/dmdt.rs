@@ -3,8 +3,7 @@ use crate::{
     GridTrait, LgGrid, LinearGrid, bayesian_blocks,
 };
 
-use itertools::Itertools;
-use ndarray::{Array1, Array2, s};
+use ndarray::{Array1, Array2};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
@@ -243,18 +242,16 @@ where
 
         let inv_sqrt2_dm_err = T::FRAC_1_SQRT_2() / dm_err;
 
-        a.slice_mut(s![idx_dt, min_idx_dm..max_idx_dm])
-            .iter_mut()
-            .zip(
-                self.dm_grid
-                    .get_borders()
-                    .slice(s![min_idx_dm..max_idx_dm + 1])
-                    .iter()
-                    .map(|&dm_border| Erf::erf((dm_border - dm) * inv_sqrt2_dm_err))
-                    .tuple_windows()
-                    .map(|(a, b)| T::half() * (b - a)),
-            )
-            .for_each(|(cell, value)| *cell += value);
+        let borders = self.dm_grid.get_borders();
+        let borders = &borders.as_slice().unwrap()[min_idx_dm..max_idx_dm + 1];
+        let mut row = a.row_mut(idx_dt);
+        let cells = &mut row.as_slice_mut().unwrap()[min_idx_dm..max_idx_dm];
+        let mut left = Erf::erf((borders[0] - dm) * inv_sqrt2_dm_err);
+        for (cell, &border) in cells.iter_mut().zip(&borders[1..]) {
+            let right = Erf::erf((border - dm) * inv_sqrt2_dm_err);
+            *cell += T::half() * (right - left);
+            left = right;
+        }
     }
 
     /// Represents each pair of (t, m, err2) points as a Gaussian distribution in dm-dt map
