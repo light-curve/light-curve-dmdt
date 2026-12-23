@@ -81,4 +81,18 @@ where
             })
         },
     );
+
+    for (name, dmdt) in [
+        ("log dt grid", &dmdt_lg_linear),
+        ("array dt grid", &dmdt_arrays),
+    ] {
+        c.bench_function(
+            format!("DmDt<{}>::dt_points, {}", std::any::type_name::<T>(), name).as_str(),
+            |b| {
+                b.iter(|| {
+                    black_box(dmdt.dt_points(black_box(t.as_slice().unwrap())));
+                })
+            },
+        );
+    }
 }
