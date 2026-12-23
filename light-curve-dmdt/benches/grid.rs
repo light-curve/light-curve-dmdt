@@ -96,3 +96,24 @@ where
         );
     }
 }
+
+pub fn bench_points_n_obs(c: &mut Criterion) {
+    let dmdt = DmDt::from_lgdt_dm_limits(0.0_f32, 2.0, 32, 1.25, 32);
+
+    for n_obs in [100, 300, 1000, 3000] {
+        for (name, step) in [("fixed span", 100.0 / n_obs as f64), ("fixed cadence", 1.0)] {
+            let t: Vec<f32> = (0..n_obs)
+                .map(|i| (step * (i as f64 + 0.45 * f64::sin((i * i) as f64))) as f32)
+                .collect();
+            let m: Vec<f32> = t.iter().map(|x| x.sin()).collect();
+
+            c.bench_function(format!("points, {name}, n_obs = {n_obs}").as_str(), |b| {
+                b.iter(|| black_box(dmdt.points(black_box(&t), black_box(&m))))
+            });
+            c.bench_function(
+                format!("dt_points, {name}, n_obs = {n_obs}").as_str(),
+                |b| b.iter(|| black_box(dmdt.dt_points(black_box(&t)))),
+            );
+        }
+    }
+}
