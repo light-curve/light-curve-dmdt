@@ -232,6 +232,8 @@ where
             CellIndex::Value(i) => usize::min(i + 1, self.dm_grid.cell_count()),
         };
 
+        let inv_sqrt2_dm_err = T::FRAC_1_SQRT_2() / dm_err;
+
         a.slice_mut(s![idx_dt, min_idx_dm..max_idx_dm])
             .iter_mut()
             .zip(
@@ -239,9 +241,9 @@ where
                     .get_borders()
                     .slice(s![min_idx_dm..max_idx_dm + 1])
                     .iter()
-                    .map(|&dm_border| Erf::normal_cdf(dm_border, dm, dm_err))
+                    .map(|&dm_border| Erf::erf((dm_border - dm) * inv_sqrt2_dm_err))
                     .tuple_windows()
-                    .map(|(a, b)| b - a),
+                    .map(|(a, b)| T::half() * (b - a)),
             )
             .for_each(|(cell, value)| *cell += value);
     }
