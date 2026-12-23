@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operators via the `reassoc` crate, so results may differ in the last digits
 - `DmDt::gausses()` and `DmDt::cond_prob()` are faster, they call `ErrorFunction::erf()` directly
   instead of `ErrorFunction::normal_cdf()`
+- `DmDt::points()` and `DmDt::dt_points()` are faster, they walk through dt grid borders instead of
+  calling `GridTrait::idx()` for each pair
 
 ### Deprecated
 
