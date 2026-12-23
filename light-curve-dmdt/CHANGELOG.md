@@ -17,7 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
---
+- **Build breaking** bump minimum supported Rust version to 1.98
+- **Breaking** new `fast-math` Cargo feature, enabled by default, uses "algebraic" floating-point
+  operators via the `reassoc` crate, so results may differ in the last digits
+- `DmDt::gausses()` and `DmDt::cond_prob()` are faster, they call `ErrorFunction::erf()` directly
+  instead of `ErrorFunction::normal_cdf()`
 
 ### Deprecated
 

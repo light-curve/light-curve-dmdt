@@ -1,6 +1,7 @@
 use conv::*;
 
 /// Float number trait, it is implemented for [f32] and [f64] only
+#[cfg_attr(feature = "fast-math", reassoc::algebraic_float)]
 pub trait Float:
     ndarray::NdFloat
     + num_traits::FloatConst

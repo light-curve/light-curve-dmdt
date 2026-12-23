@@ -115,5 +115,7 @@ Cargo features:
 - `doc-images`: adds an example image to HTML docs, used for <https://docs.rs>
 - `png`: add `to_png()` function to save dm-dt map as a PNG file
 - `serde`: `serde` implementation for `DmDt`
-- `default`: `[]` - no default features
+- `fast-math` (enabled by default): use reassociated ("algebraic") floating-point operations via the
+  [`reassoc` crate](https://github.com/light-curve/reassoc), results may vary slightly between platforms and Rust
+  compiler versions. Disable with `--no-default-features`
 - `full`: turns all features on

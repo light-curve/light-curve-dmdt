@@ -81,7 +81,7 @@ cargo bench --package light-curve-dmdt
 
 ### Rust Version Requirements
 - **Edition:** 2024
-- **MSRV (Minimum Supported Rust Version):** 1.85
+- **MSRV (Minimum Supported Rust Version):** 1.98
 
 ### Cargo Features (library crate)
 | Feature | Description |
@@ -90,7 +90,8 @@ cargo bench --package light-curve-dmdt
 | `png` | Adds `to_png()` function for PNG export |
 | `serde` | Enables serialization/deserialization for `DmDt` |
 | `full` | Enables all features |
-| `default` | No features enabled by default |
+| `fast-math` | Uses "algebraic" float operators via the `reassoc` crate |
+| `default` | `fast-math` |
 
 ### Key Dependencies
 - **ndarray 0.17** - N-dimensional arrays (publicly re-exported)
@@ -262,7 +263,7 @@ pre-commit install
 
 3. **Use appropriate changelog** - library vs executable have separate changelogs
 
-4. **Respect MSRV** - Don't use Rust features newer than 1.85
+4. **Respect MSRV** - Don't use Rust features newer than 1.98
 
 5. **ndarray is re-exported** - Users should use `light_curve_dmdt::ndarray` rather than adding ndarray as a direct dependency
 

@@ -13,6 +13,7 @@ where
 {
     fn erf(x: T) -> T;
 
+    #[cfg_attr(feature = "fast-math", reassoc::algebraic)]
     fn normal_cdf(x: T, mean: T, sigma: T) -> T {
         T::half() * (T::one() + Self::erf((x - mean) / sigma * T::FRAC_1_SQRT_2()))
     }
@@ -70,6 +71,7 @@ pub trait ErfFloat: Float + ApproxInto<usize, RoundToZero> + num_traits::Float {
     const X_FOR_ERF_EPS_1OVER1E3: [Self; 64];
     const INVERSED_DX_FOR_ERF_EPS_1OVER1E3: Self;
     const Y_FOR_ERF_EPS_1OVER1E3: [Self; 64];
+    #[cfg_attr(feature = "fast-math", reassoc::algebraic)]
     fn erf_eps_1over1e3(self) -> Self {
         match self {
             _ if self < Self::X_FOR_ERF_EPS_1OVER1E3[0] => -Self::one(),
@@ -80,7 +82,7 @@ pub trait ErfFloat: Float + ApproxInto<usize, RoundToZero> + num_traits::Float {
                 let alpha = idx.fract();
                 let idx: usize = idx.approx_by::<RoundToZero>().unwrap();
                 Self::Y_FOR_ERF_EPS_1OVER1E3[idx] * (Self::one() - alpha)
-                    + Self::Y_FOR_ERF_EPS_1OVER1E3[idx + 1] * alpha
+                    + Self::Y_FOR_ERF_EPS_1OVER1E3[usize::min(idx + 1, 63)] * alpha
             }
         }
     }
@@ -390,4 +392,23 @@ mod tests {
             epsilon = 7e-4,
         );
     }
+
+    macro_rules! erf_eps_1over1e3_table_edges {
+        ($name:ident, $t:ty) => {
+            #[test]
+            fn $name() {
+                let mut left = <$t>::X_FOR_ERF_EPS_1OVER1E3[0];
+                let mut right = <$t>::X_FOR_ERF_EPS_1OVER1E3[63];
+                for _ in 0..1000 {
+                    assert_abs_diff_eq!(left.erf_eps_1over1e3(), -1.0, epsilon = 1e-3);
+                    assert_abs_diff_eq!(right.erf_eps_1over1e3(), 1.0, epsilon = 1e-3);
+                    left = left.next_up();
+                    right = right.next_down();
+                }
+            }
+        };
+    }
+
+    erf_eps_1over1e3_table_edges!(erf_eps_1over1e3_table_edges_f32, f32);
+    erf_eps_1over1e3_table_edges!(erf_eps_1over1e3_table_edges_f64, f64);
 }

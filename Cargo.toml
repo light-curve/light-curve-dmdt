@@ -6,7 +6,7 @@ readme = "README.md"
 repository = "https://github.com/light-curve/light-curve-dmdt"
 authors = ["Konstantin Malanchev <hombit@gmail.com>"]
 license = "MIT"
-rust-version = "1.85"
+rust-version = "1.98"
 edition = "2024"
 
 [[bin]]

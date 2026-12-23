@@ -483,6 +483,7 @@ dependencies = [
  "ndarray",
  "num-traits",
  "png",
+ "reassoc",
  "serde",
  "special",
  "static_assertions",
@@ -775,6 +776,26 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
+]
+
+[[package]]
+name = "reassoc"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0abc6568f77e3d526aafbdbd7e1a6ba1d05fc9ed79f6bc8246b4db65cadec63"
+dependencies = [
+ "reassoc-macros",
+]
+
+[[package]]
+name = "reassoc-macros"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05b612094bd2aadc418ed56919d2ffcce505116da529b2ca778027fcc6e3cc68"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
 ]
 
 [[package]]

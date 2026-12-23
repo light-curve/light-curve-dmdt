@@ -200,6 +200,7 @@ where
         a
     }
 
+    #[cfg_attr(feature = "fast-math", reassoc::algebraic)]
     fn update_gausses_helper<Erf>(
         &self,
         a: &mut Array2<T>,
