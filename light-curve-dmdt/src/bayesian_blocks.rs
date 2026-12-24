@@ -247,14 +247,9 @@ impl<T: Float> BayesianBlocks<T> {
             ));
         }
 
-        let n = t.len();
+        let (edges, n_before) = Self::event_cells(t);
+        let n = edges.len() - 1;
         let ncp_prior = self.compute_ncp_prior(n)?;
-
-        // Compute edges: first point, midpoints between consecutive points, last point
-        let edges: Array1<T> = std::iter::once(t[0])
-            .chain(t.windows(2).map(|w| T::half() * (w[0] + w[1])))
-            .chain(std::iter::once(t[n - 1]))
-            .collect();
 
         // Block length from edge i to the last edge
         let last_edge = edges[n];
@@ -265,10 +260,10 @@ impl<T: Float> BayesianBlocks<T> {
             (vec![T::neg_infinity(); n], vec![0usize; n]),
             |(mut best, mut last), r| {
                 // Fitness for block [k..=r]: N_k * ln(N_k / T_k)
-                // N_k = r - k + 1, T_k = block_length[k] - block_length[r+1]
+                // N_k = n_before[r+1] - n_before[k], T_k = block_length[k] - block_length[r+1]
                 let (i_max, max_val) = (0..=r)
                     .map(|k| {
-                        let n_k = T::from(r - k + 1).unwrap();
+                        let n_k = T::from(n_before[r + 1] - n_before[k]).unwrap();
                         let t_k = block_length[k] - block_length[r + 1];
                         let fitness = if t_k > T::zero() {
                             n_k * (n_k / t_k).ln()
@@ -289,6 +284,25 @@ impl<T: Float> BayesianBlocks<T> {
         );
 
         Ok(Self::backtrack_edges(&edges, &last, n))
+    }
+
+    /// Split sorted events into cells of positive width, repeated values share a cell
+    ///
+    /// Returns cell edges and the number of events before each of them
+    fn event_cells(t: &[T]) -> (Array1<T>, Vec<usize>) {
+        let (first, last) = (t[0], t[t.len() - 1]);
+        let mut edges = vec![first];
+        let mut n_before = vec![0];
+        for (i, w) in t.windows(2).enumerate() {
+            let edge = T::half() * (w[0] + w[1]);
+            if w[0] < w[1] && edges[edges.len() - 1] < edge && edge < last {
+                edges.push(edge);
+                n_before.push(i + 1);
+            }
+        }
+        edges.push(last);
+        n_before.push(t.len());
+        (edges.into(), n_before)
     }
 
     /// Backtrack through the `last` array to find change points and extract edges
@@ -480,6 +494,36 @@ mod tests {
         assert_abs_diff_eq!(edges[3], 97.54236895054804, epsilon = 1e-9);
         assert_abs_diff_eq!(edges[4], 101.30978023449266, epsilon = 1e-9);
         assert_abs_diff_eq!(edges[5], 122.23210449952599, epsilon = 1e-9);
+    }
+
+    /// Test repeated values against astropy reference
+    ///
+    /// Generated with:
+    /// ```python
+    /// from astropy.stats import bayesian_blocks
+    /// import numpy as np
+    /// i, j = np.triu_indices(30, 1)
+    /// edges = bayesian_blocks(np.sort(j - i), fitness='events', p0=0.05)
+    /// # Result: [1.0, 1.5, 13.5, 22.5, 29.0]
+    /// ```
+    #[test]
+    fn test_astropy_repeated_values() {
+        let t: Vec<f64> = (1..30)
+            .flat_map(|dt| std::iter::repeat_n(dt as f64, 30 - dt))
+            .collect();
+        let edges = bayesian_blocks(&t, 0.05).unwrap();
+        assert_eq!(edges.to_vec(), [1.0, 1.5, 13.5, 22.5, 29.0]);
+    }
+
+    #[test]
+    fn test_neighboring_floats() {
+        let mut t = vec![1.0_f64];
+        for _ in 0..20 {
+            t.push(t[t.len() - 1].next_up());
+        }
+        t.extend([2.0, 3.0, 4.0]);
+        let edges = bayesian_blocks(&t, 0.05).unwrap();
+        assert!(edges.windows(2).into_iter().all(|w| w[0] < w[1]));
     }
 
     #[test]
