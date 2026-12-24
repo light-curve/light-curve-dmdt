@@ -478,7 +478,6 @@ dependencies = [
  "enum_dispatch",
  "itertools 0.15.0",
  "libm",
- "light-curve-dmdt",
  "mathru",
  "ndarray",
  "num-traits",

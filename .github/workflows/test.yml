@@ -1,19 +1,33 @@
 name: Test
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     runs-on: ${{ matrix.os }}
 
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: [ubuntu-latest, ubuntu-26.04-arm]
 
     steps:
     - uses: actions/checkout@v7
+    - uses: Swatinem/rust-cache@v2
     - name: cargo-test
       run: cargo test --all-features --workspace
+    - name: cargo-test without default features
+      run: cargo test --package light-curve-dmdt --no-default-features
 
   fmt:
     runs-on: ubuntu-slim
@@ -32,6 +46,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+    - uses: Swatinem/rust-cache@v2
     - name: cargo-clippy
       run: cargo clippy --all-targets --all-features --workspace -- -D warnings
 
@@ -40,6 +55,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+    - uses: Swatinem/rust-cache@v2
     - name: Check README.md and example.png
       run: |
         ./.ci/compose-readme.py
@@ -50,6 +66,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+    - uses: Swatinem/rust-cache@v2
     - name: cargo build
       run: cargo build --all-targets --all-features --workspace
 
@@ -64,5 +81,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.get_msrv.outputs.msrv }}
+      - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo +${{ steps.get_msrv.outputs.msrv }} build --all-targets --all-features
+        run: cargo +${{ steps.get_msrv.outputs.msrv }} build --all-features --workspace

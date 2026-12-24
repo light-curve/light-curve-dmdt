@@ -366,8 +366,12 @@ mod test {
     use ndarray::Axis;
     use static_assertions::assert_impl_all;
 
-    assert_impl_all!(DmDt<f32>: Clone, Debug, Send, Sync, Serialize, Deserialize<'static>);
-    assert_impl_all!(DmDt<f64>: Clone, Debug, Send, Sync, Serialize, Deserialize<'static>);
+    assert_impl_all!(DmDt<f32>: Clone, Debug, Send, Sync);
+    #[cfg(feature = "serde")]
+    assert_impl_all!(DmDt<f32>: Serialize, Deserialize<'static>);
+    assert_impl_all!(DmDt<f64>: Clone, Debug, Send, Sync);
+    #[cfg(feature = "serde")]
+    assert_impl_all!(DmDt<f64>: Serialize, Deserialize<'static>);
 
     #[test]
     fn dt_points_vs_grid_idx() {
