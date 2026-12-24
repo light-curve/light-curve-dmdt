@@ -59,18 +59,6 @@ impl<T: Float> Default for Prior<T> {
     }
 }
 
-/// Fitness function type for different data
-#[derive(Clone, Copy, Debug, Default)]
-pub enum FitnessFunc {
-    /// For event data (time series), uses N_k * ln(N_k / T_k)
-    /// Based on Eq. 19 from Scargle 2013
-    #[default]
-    Events,
-    /// For point measurements with Gaussian errors
-    /// Based on Eq. 41 from Scargle 2013
-    PointMeasures,
-}
-
 /// Bayesian Blocks algorithm for optimal histogram binning
 ///
 /// Implements the algorithm from Scargle et al. 2013
@@ -81,14 +69,12 @@ pub enum FitnessFunc {
 #[derive(Clone, Debug)]
 pub struct BayesianBlocks<T> {
     prior: Prior<T>,
-    fitness: FitnessFunc,
 }
 
 impl<T: Float> Default for BayesianBlocks<T> {
     fn default() -> Self {
         Self {
             prior: Prior::default(),
-            fitness: FitnessFunc::default(),
         }
     }
 }
@@ -104,12 +90,6 @@ impl<T: Float> BayesianBlocks<T> {
     /// Set the prior parameter
     pub fn with_prior(mut self, prior: Prior<T>) -> Self {
         self.prior = prior;
-        self
-    }
-
-    /// Set the fitness function type
-    pub fn with_fitness(mut self, fitness: FitnessFunc) -> Self {
-        self.fitness = fitness;
         self
     }
 
@@ -148,19 +128,34 @@ impl<T: Float> BayesianBlocks<T> {
 
     /// Find optimal bin edges for event data (time series)
     ///
+    /// Block fitness is `N_k * ln(N_k / T_k)`, Eq. 19 from Scargle et al. 2013
+    ///
     /// # Arguments
     /// * `t` - Time values (must be sorted in ascending order)
     ///
     /// # Returns
     /// Array of bin edges defining optimal segmentation
     pub fn find_bins(&self, t: &[T]) -> Result<Array1<T>, BayesianBlocksError> {
-        match self.fitness {
-            FitnessFunc::Events => self.find_bins_events(t),
-            FitnessFunc::PointMeasures => self.find_bins_events(t),
+        if t.len() < Self::MIN_DATA_POINTS {
+            return Err(BayesianBlocksError::InsufficientData(
+                Self::MIN_DATA_POINTS,
+                t.len(),
+            ));
         }
+
+        let (edges, n_before) = Self::event_cells(t);
+        let n = edges.len() - 1;
+        let ncp_prior = self.compute_ncp_prior(n)?;
+
+        let edges_f64: Vec<f64> = edges.iter().map(|e| e.to_f64().unwrap()).collect();
+        let last = events_last_blocks(&edges_f64, &n_before, ncp_prior.to_f64().unwrap());
+
+        Ok(Self::backtrack_edges(&edges, &last, n))
     }
 
     /// Find optimal bin edges for point measurements with values and errors
+    ///
+    /// Block fitness is given by Eq. 41 from Scargle et al. 2013
     ///
     /// # Arguments
     /// * `t` - Time values (must be sorted in ascending order)
@@ -234,25 +229,6 @@ impl<T: Float> BayesianBlocks<T> {
                 (best, last)
             },
         );
-
-        Ok(Self::backtrack_edges(&edges, &last, n))
-    }
-
-    /// Internal: Find bins for event data using functional pruning
-    fn find_bins_events(&self, t: &[T]) -> Result<Array1<T>, BayesianBlocksError> {
-        if t.len() < Self::MIN_DATA_POINTS {
-            return Err(BayesianBlocksError::InsufficientData(
-                Self::MIN_DATA_POINTS,
-                t.len(),
-            ));
-        }
-
-        let (edges, n_before) = Self::event_cells(t);
-        let n = edges.len() - 1;
-        let ncp_prior = self.compute_ncp_prior(n)?;
-
-        let edges_f64: Vec<f64> = edges.iter().map(|e| e.to_f64().unwrap()).collect();
-        let last = events_last_blocks(&edges_f64, &n_before, ncp_prior.to_f64().unwrap());
 
         Ok(Self::backtrack_edges(&edges, &last, n))
     }
@@ -523,7 +499,6 @@ pub fn bayesian_blocks_with_errors<T: Float>(
 ) -> Result<Array1<T>, BayesianBlocksError> {
     BayesianBlocks::new()
         .with_prior(Prior::P0(T::from(p0).unwrap()))
-        .with_fitness(FitnessFunc::PointMeasures)
         .find_bins_with_errors(t, x, sigma)
 }
 
