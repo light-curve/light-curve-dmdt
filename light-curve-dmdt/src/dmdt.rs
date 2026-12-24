@@ -3,8 +3,7 @@ use crate::{
     GridTrait, LgGrid, LinearGrid, bayesian_blocks,
 };
 
-use itertools::Itertools;
-use ndarray::{Array1, Array2, s};
+use ndarray::{Array1, Array2};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
@@ -181,14 +180,22 @@ where
     /// `t` must be an ascending slice
     pub fn points(&self, t: &[T], m: &[T]) -> Array2<u64> {
         let mut a = Array2::zeros(self.shape());
+        let borders = self.dt_grid.get_borders();
+        let borders = borders.as_slice().unwrap();
         for (i1, (&x1, &y1)) in t.iter().zip(m.iter()).enumerate() {
+            let mut n_passed = 0;
             for (&x2, &y2) in t[i1 + 1..].iter().zip(m[i1 + 1..].iter()) {
                 let dt = x2 - x1;
-                let idx_dt = match self.dt_grid.idx(dt) {
-                    CellIndex::LowerMin => continue,
-                    CellIndex::GreaterMax => break,
-                    CellIndex::Value(idx_dt) => idx_dt,
-                };
+                while n_passed < borders.len() && borders[n_passed] <= dt {
+                    n_passed += 1;
+                }
+                if n_passed == 0 {
+                    continue;
+                }
+                if n_passed == borders.len() {
+                    break;
+                }
+                let idx_dt = n_passed - 1;
                 let dm = y2 - y1;
                 let idx_dm = match self.dm_grid.idx(dm) {
                     CellIndex::Value(idx_dm) => idx_dm,
@@ -200,6 +207,7 @@ where
         a
     }
 
+    #[cfg_attr(feature = "fast-math", reassoc::algebraic)]
     fn update_gausses_helper<Erf>(
         &self,
         a: &mut Array2<T>,
@@ -232,18 +240,18 @@ where
             CellIndex::Value(i) => usize::min(i + 1, self.dm_grid.cell_count()),
         };
 
-        a.slice_mut(s![idx_dt, min_idx_dm..max_idx_dm])
-            .iter_mut()
-            .zip(
-                self.dm_grid
-                    .get_borders()
-                    .slice(s![min_idx_dm..max_idx_dm + 1])
-                    .iter()
-                    .map(|&dm_border| Erf::normal_cdf(dm_border, dm, dm_err))
-                    .tuple_windows()
-                    .map(|(a, b)| b - a),
-            )
-            .for_each(|(cell, value)| *cell += value);
+        let inv_sqrt2_dm_err = T::FRAC_1_SQRT_2() / dm_err;
+
+        let borders = self.dm_grid.get_borders();
+        let borders = &borders.as_slice().unwrap()[min_idx_dm..max_idx_dm + 1];
+        let mut row = a.row_mut(idx_dt);
+        let cells = &mut row.as_slice_mut().unwrap()[min_idx_dm..max_idx_dm];
+        let mut left = Erf::erf((borders[0] - dm) * inv_sqrt2_dm_err);
+        for (cell, &border) in cells.iter_mut().zip(&borders[1..]) {
+            let right = Erf::erf((border - dm) * inv_sqrt2_dm_err);
+            *cell += T::half() * (right - left);
+            left = right;
+        }
     }
 
     /// Represents each pair of (t, m, err2) points as a Gaussian distribution in dm-dt map
@@ -282,14 +290,22 @@ where
     /// Count dt in the each dt grid cell
     pub fn dt_points(&self, t: &[T]) -> Array1<u64> {
         let mut a = Array1::zeros(self.dt_grid.cell_count());
+        let borders = self.dt_grid.get_borders();
+        let borders = borders.as_slice().unwrap();
         for (i1, &x1) in t.iter().enumerate() {
+            let mut n_passed = 0;
             for &x2 in t[i1 + 1..].iter() {
                 let dt = x2 - x1;
-                let idx_dt = match self.dt_grid.idx(dt) {
-                    CellIndex::LowerMin => continue,
-                    CellIndex::GreaterMax => break,
-                    CellIndex::Value(idx_dt) => idx_dt,
-                };
+                while n_passed < borders.len() && borders[n_passed] <= dt {
+                    n_passed += 1;
+                }
+                if n_passed == 0 {
+                    continue;
+                }
+                if n_passed == borders.len() {
+                    break;
+                }
+                let idx_dt = n_passed - 1;
                 a[idx_dt] += 1;
             }
         }
@@ -352,6 +368,32 @@ mod test {
 
     assert_impl_all!(DmDt<f32>: Clone, Debug, Send, Sync, Serialize, Deserialize<'static>);
     assert_impl_all!(DmDt<f64>: Clone, Debug, Send, Sync, Serialize, Deserialize<'static>);
+
+    #[test]
+    fn dt_points_vs_grid_idx() {
+        let t: Vec<f64> = (0..200).map(|i| 0.5 * i as f64).collect();
+        let grids = [
+            Grid::log_from_lg_start_end(0.0, 1.5, 16),
+            Grid::linear(1.0, 50.0, 49),
+            Grid::array(Array1::from(vec![0.0, 0.5, 3.0, 20.0])).unwrap(),
+        ];
+        for dt_grid in grids {
+            let mut desired = Array1::<u64>::zeros(dt_grid.cell_count());
+            for (i, t1) in t.iter().enumerate() {
+                for t2 in &t[i + 1..] {
+                    if let CellIndex::Value(idx) = dt_grid.idx(t2 - t1) {
+                        desired[idx] += 1;
+                    }
+                }
+            }
+            let dmdt = DmDt::from_grids(dt_grid, LinearGrid::new(-1.0, 1.0, 2));
+            assert_eq!(dmdt.dt_points(&t), desired);
+            assert_eq!(
+                dmdt.points(&t, &vec![0.0; t.len()]).sum_axis(Axis(1)),
+                desired
+            );
+        }
+    }
 
     #[test]
     fn dt_points_vs_points() {

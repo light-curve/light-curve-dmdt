@@ -18,8 +18,12 @@ where
 
     let t = Array1::linspace(T::zero(), 100.0_f32.value_as::<T>().unwrap(), 101);
     let m = t.mapv(T::sin);
-    // err is ~0.03
-    let err2 = Array1::from_elem(101, 0.001_f32.value_as::<T>().unwrap());
+    let err2_cases = [("", 0.001_f32), (", wide errors", 0.18_f32)].map(|(suffix, err2)| {
+        (
+            suffix,
+            Array1::from_elem(101, err2.value_as::<T>().unwrap()),
+        )
+    });
 
     let gausses_methods: [(_, Box<dyn Fn(_, _, _) -> _>); 2] = [
         (
@@ -32,23 +36,26 @@ where
         ),
     ];
 
-    for (erf, method) in gausses_methods.iter() {
-        c.bench_function(
-            format!(
-                "DmDt<{}>::convert_lc_to_gausses, erf type is {}",
-                std::any::type_name::<T>(),
-                erf,
-            )
-            .as_str(),
-            |b| {
-                b.iter(|| {
-                    black_box(method(
-                        t.as_slice_memory_order().unwrap(),
-                        m.as_slice_memory_order().unwrap(),
-                        err2.as_slice_memory_order().unwrap(),
-                    ));
-                })
-            },
-        );
+    for (suffix, err2) in err2_cases.iter() {
+        for (erf, method) in gausses_methods.iter() {
+            c.bench_function(
+                format!(
+                    "DmDt<{}>::convert_lc_to_gausses, erf type is {}{}",
+                    std::any::type_name::<T>(),
+                    erf,
+                    suffix,
+                )
+                .as_str(),
+                |b| {
+                    b.iter(|| {
+                        black_box(method(
+                            t.as_slice_memory_order().unwrap(),
+                            m.as_slice_memory_order().unwrap(),
+                            err2.as_slice_memory_order().unwrap(),
+                        ));
+                    })
+                },
+            );
+        }
     }
 }

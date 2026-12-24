@@ -6,7 +6,7 @@ readme = "../README.md"
 repository = "https://github.com/light-curve/light-curve-dmdt"
 authors = ["Konstantin Malanchev <hombit@gmail.com>"]
 license = "MIT"
-rust-version = "1.85"
+rust-version = "1.98"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -30,6 +30,7 @@ libm = "0.2.16" # erf
 ndarray = "0.17"
 num-traits = "0.2.14"
 png = { version = "0.18", optional = true }
+reassoc = { version = "0.16", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 thiserror = "2"
 
@@ -45,8 +46,9 @@ static_assertions = "1.1"
 doc-images = ["embed-doc-image"]
 png = ["dep:png"]
 serde = ["dep:serde", "ndarray/serde"]
-default = []
-full = ["doc-images", "png", "serde"]
+fast-math = ["dep:reassoc"]
+default = ["fast-math"]
+full = ["doc-images", "fast-math", "png", "serde"]
 
 [package.metadata.docs.rs]
 features = ["full"]

@@ -59,18 +59,6 @@ impl<T: Float> Default for Prior<T> {
     }
 }
 
-/// Fitness function type for different data
-#[derive(Clone, Copy, Debug, Default)]
-pub enum FitnessFunc {
-    /// For event data (time series), uses N_k * ln(N_k / T_k)
-    /// Based on Eq. 19 from Scargle 2013
-    #[default]
-    Events,
-    /// For point measurements with Gaussian errors
-    /// Based on Eq. 41 from Scargle 2013
-    PointMeasures,
-}
-
 /// Bayesian Blocks algorithm for optimal histogram binning
 ///
 /// Implements the algorithm from Scargle et al. 2013
@@ -81,14 +69,12 @@ pub enum FitnessFunc {
 #[derive(Clone, Debug)]
 pub struct BayesianBlocks<T> {
     prior: Prior<T>,
-    fitness: FitnessFunc,
 }
 
 impl<T: Float> Default for BayesianBlocks<T> {
     fn default() -> Self {
         Self {
             prior: Prior::default(),
-            fitness: FitnessFunc::default(),
         }
     }
 }
@@ -104,12 +90,6 @@ impl<T: Float> BayesianBlocks<T> {
     /// Set the prior parameter
     pub fn with_prior(mut self, prior: Prior<T>) -> Self {
         self.prior = prior;
-        self
-    }
-
-    /// Set the fitness function type
-    pub fn with_fitness(mut self, fitness: FitnessFunc) -> Self {
-        self.fitness = fitness;
         self
     }
 
@@ -148,19 +128,34 @@ impl<T: Float> BayesianBlocks<T> {
 
     /// Find optimal bin edges for event data (time series)
     ///
+    /// Block fitness is `N_k * ln(N_k / T_k)`, Eq. 19 from Scargle et al. 2013
+    ///
     /// # Arguments
     /// * `t` - Time values (must be sorted in ascending order)
     ///
     /// # Returns
     /// Array of bin edges defining optimal segmentation
     pub fn find_bins(&self, t: &[T]) -> Result<Array1<T>, BayesianBlocksError> {
-        match self.fitness {
-            FitnessFunc::Events => self.find_bins_events(t),
-            FitnessFunc::PointMeasures => self.find_bins_events(t),
+        if t.len() < Self::MIN_DATA_POINTS {
+            return Err(BayesianBlocksError::InsufficientData(
+                Self::MIN_DATA_POINTS,
+                t.len(),
+            ));
         }
+
+        let (edges, n_before) = Self::event_cells(t);
+        let n = edges.len() - 1;
+        let ncp_prior = self.compute_ncp_prior(n)?;
+
+        let edges_f64: Vec<f64> = edges.iter().map(|e| e.to_f64().unwrap()).collect();
+        let last = events_last_blocks(&edges_f64, &n_before, ncp_prior.to_f64().unwrap());
+
+        Ok(Self::backtrack_edges(&edges, &last, n))
     }
 
     /// Find optimal bin edges for point measurements with values and errors
+    ///
+    /// Block fitness is given by Eq. 41 from Scargle et al. 2013
     ///
     /// # Arguments
     /// * `t` - Time values (must be sorted in ascending order)
@@ -211,14 +206,14 @@ impl<T: Float> BayesianBlocks<T> {
         let (_best, last) = (0..n).fold(
             (vec![T::neg_infinity(); n], vec![0usize; n]),
             |(mut best, mut last), r| {
-                // Fitness for block [k..=r]: (b_k^2) / (4 * a_k) where
+                // Fitness for block [k..=r]: (b_k^2) / (2 * a_k) where
                 // a_k = a_sum[r+1] - a_sum[k], b_k = b_sum[r+1] - b_sum[k]
                 let (i_max, max_val) = (0..=r)
                     .map(|k| {
                         let a_k = a_sum[r + 1] - a_sum[k];
                         let b_k = b_sum[r + 1] - b_sum[k];
                         let fitness = if a_k > T::zero() {
-                            (b_k * b_k) / (T::from(4.0).unwrap() * a_k)
+                            T::half() * b_k * b_k / a_k
                         } else {
                             T::zero()
                         };
@@ -238,57 +233,23 @@ impl<T: Float> BayesianBlocks<T> {
         Ok(Self::backtrack_edges(&edges, &last, n))
     }
 
-    /// Internal: Find bins for event data using dynamic programming
-    fn find_bins_events(&self, t: &[T]) -> Result<Array1<T>, BayesianBlocksError> {
-        if t.len() < Self::MIN_DATA_POINTS {
-            return Err(BayesianBlocksError::InsufficientData(
-                Self::MIN_DATA_POINTS,
-                t.len(),
-            ));
+    /// Split sorted events into cells of positive width, repeated values share a cell
+    ///
+    /// Returns cell edges and the number of events before each of them
+    fn event_cells(t: &[T]) -> (Array1<T>, Vec<usize>) {
+        let (first, last) = (t[0], t[t.len() - 1]);
+        let mut edges = vec![first];
+        let mut n_before = vec![0];
+        for (i, w) in t.windows(2).enumerate() {
+            let edge = T::half() * (w[0] + w[1]);
+            if w[0] < w[1] && edges[edges.len() - 1] < edge && edge < last {
+                edges.push(edge);
+                n_before.push(i + 1);
+            }
         }
-
-        let n = t.len();
-        let ncp_prior = self.compute_ncp_prior(n)?;
-
-        // Compute edges: first point, midpoints between consecutive points, last point
-        let edges: Array1<T> = std::iter::once(t[0])
-            .chain(t.windows(2).map(|w| T::half() * (w[0] + w[1])))
-            .chain(std::iter::once(t[n - 1]))
-            .collect();
-
-        // Block length from edge i to the last edge
-        let last_edge = edges[n];
-        let block_length: Vec<T> = edges.iter().map(|&e| last_edge - e).collect();
-
-        // Dynamic programming
-        let (_best, last) = (0..n).fold(
-            (vec![T::neg_infinity(); n], vec![0usize; n]),
-            |(mut best, mut last), r| {
-                // Fitness for block [k..=r]: N_k * ln(N_k / T_k)
-                // N_k = r - k + 1, T_k = block_length[k] - block_length[r+1]
-                let (i_max, max_val) = (0..=r)
-                    .map(|k| {
-                        let n_k = T::from(r - k + 1).unwrap();
-                        let t_k = block_length[k] - block_length[r + 1];
-                        let fitness = if t_k > T::zero() {
-                            n_k * (n_k / t_k).ln()
-                        } else {
-                            T::zero()
-                        };
-                        let score =
-                            fitness - ncp_prior + if k > 0 { best[k - 1] } else { T::zero() };
-                        (k, score)
-                    })
-                    .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
-                    .unwrap();
-
-                last[r] = i_max;
-                best[r] = max_val;
-                (best, last)
-            },
-        );
-
-        Ok(Self::backtrack_edges(&edges, &last, n))
+        edges.push(last);
+        n_before.push(t.len());
+        (edges.into(), n_before)
     }
 
     /// Backtrack through the `last` array to find change points and extract edges
@@ -307,6 +268,195 @@ impl<T: Float> BayesianBlocks<T> {
 
         change_points.into_iter().map(|idx| edges[idx]).collect()
     }
+}
+
+/// Block event rate and its logarithm
+#[derive(Clone, Copy)]
+struct Rate {
+    value: f64,
+    ln: f64,
+}
+
+impl Rate {
+    fn new(value: f64) -> Self {
+        Self {
+            value,
+            ln: value.ln(),
+        }
+    }
+
+    fn from_ln(ln: f64) -> Self {
+        Self {
+            value: ln.exp(),
+            ln,
+        }
+    }
+}
+
+/// Range of the last block rates for which `start` is the best first cell of this block
+///
+/// The range spans from `right` of the previous piece to `right` of this one.
+#[derive(Clone, Copy)]
+struct Piece {
+    start: usize,
+    right: Rate,
+}
+
+/// Fitness of the best segmentation with the last block started at a given cell, as a function of
+/// the block rate: `best + n * (1 + ln(rate)) - width * rate`
+///
+/// The maximum is at `rate = n / width` and equals to `best + n * ln(n / width)`.
+#[derive(Clone, Copy)]
+struct RateFitness {
+    best: f64,
+    n: f64,
+    width: f64,
+}
+
+impl RateFitness {
+    fn at(&self, rate: Rate) -> f64 {
+        self.best + self.n * (1.0 + rate.ln) - self.width * rate.value
+    }
+
+    fn best_rate(&self) -> f64 {
+        self.n / self.width
+    }
+
+    fn max(&self) -> f64 {
+        self.best + self.n * self.best_rate().ln()
+    }
+
+    /// Rates at which the fitness equals to `level`, which must be smaller than the maximum
+    ///
+    /// For `u = ln(rate / best_rate)` it is a solution of `exp(u) - 1 - u = depth`.
+    fn crossing(&self, level: f64, side: Side) -> Rate {
+        let depth = (self.max() - level) / self.n;
+        let sqrt = (2.0 * depth).sqrt();
+        let mut u = match side {
+            Side::Left => -(depth + sqrt),
+            Side::Right => (depth + sqrt).ln_1p(),
+        };
+        for _ in 0..Self::MAX_NEWTON_STEPS {
+            let exp_m1 = u.exp_m1();
+            let step = (exp_m1 - u - depth) / exp_m1;
+            u -= step;
+            if step.abs() <= 1e-12 * u.abs() {
+                break;
+            }
+        }
+        Rate::from_ln(self.best_rate().ln() + u)
+    }
+
+    const MAX_NEWTON_STEPS: usize = 20;
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Left,
+    Right,
+}
+
+fn push_piece(pieces: &mut Vec<Piece>, piece: Piece) {
+    match pieces.last_mut() {
+        Some(last) if last.start == piece.start => last.right = piece.right,
+        _ => pieces.push(piece),
+    }
+}
+
+/// For each cell find the first cell of the last block of the best segmentation ending there
+///
+/// Functional pruning optimal partitioning, Maidstone et al. 2017
+/// <https://doi.org/10.1007/s11222-016-9636-3>
+///
+/// Difference between fitness functions of two block starts doesn't depend on the block end, so a
+/// start which is not the best for any rate would never become the best again.
+///
+/// `edges` must be strictly ascending, `n_before` is the number of events before each edge.
+fn events_last_blocks(edges: &[f64], n_before: &[usize], ncp_prior: f64) -> Vec<usize> {
+    let n_cells = edges.len() - 1;
+
+    let (min_rate, max_rate) = edges
+        .windows(2)
+        .zip(n_before.windows(2))
+        .map(|(e, n)| (n[1] - n[0]) as f64 / (e[1] - e[0]))
+        .fold((f64::INFINITY, 0.0), |(min, max), rate| {
+            (f64::min(min, rate), f64::max(max, rate))
+        });
+    // Blocks are never more sparse or dense than cells, factor of two is for round-off errors
+    let leftmost = Rate::new(0.5 * min_rate);
+    let rightmost = Rate::new(2.0 * max_rate);
+
+    // best[i] is for the first i cells
+    let mut best = vec![0.0];
+    let mut last = Vec::with_capacity(n_cells);
+    let mut pieces = vec![Piece {
+        start: 0,
+        right: rightmost,
+    }];
+    let mut new_pieces = vec![];
+
+    for end in 1..=n_cells {
+        let fitness = |start: usize| RateFitness {
+            best: best[start],
+            n: (n_before[end] - n_before[start]) as f64,
+            width: edges[end] - edges[start],
+        };
+
+        let mut left = leftmost;
+        let (max, max_start) = pieces
+            .iter()
+            .map(|&Piece { start, right }| {
+                let f = fitness(start);
+                let max = if (left.value..=right.value).contains(&f.best_rate()) {
+                    f.max()
+                } else {
+                    f64::max(f.at(left), f.at(right))
+                };
+                left = right;
+                (max, start)
+            })
+            .max_by(|a, b| a.partial_cmp(b).unwrap())
+            .unwrap();
+        let level = max - ncp_prior;
+        last.push(max_start);
+
+        // New start gives the same fitness for any rate, use it where it is better than others
+        new_pieces.clear();
+        let mut left = leftmost;
+        for &piece in &pieces {
+            let Piece { start, right } = piece;
+            let new_piece = Piece { start: end, right };
+            let f = fitness(start);
+            let left_is_new = f.at(left) < level;
+            let right_is_new = f.at(right) < level;
+            let has_max = (left.value..=right.value).contains(&f.best_rate());
+
+            if left_is_new && right_is_new && !(has_max && f.max() > level) {
+                push_piece(&mut new_pieces, new_piece);
+            } else {
+                if left_is_new {
+                    let right = f.crossing(level, Side::Left);
+                    if left.ln < right.ln && right.ln < piece.right.ln {
+                        push_piece(&mut new_pieces, Piece { start: end, right });
+                    }
+                }
+                if right_is_new {
+                    let right = f.crossing(level, Side::Right);
+                    if left.ln < right.ln && right.ln < piece.right.ln {
+                        push_piece(&mut new_pieces, Piece { start, right });
+                    }
+                    push_piece(&mut new_pieces, new_piece);
+                } else {
+                    push_piece(&mut new_pieces, piece);
+                }
+            }
+            left = right;
+        }
+        std::mem::swap(&mut pieces, &mut new_pieces);
+        best.push(level);
+    }
+
+    last
 }
 
 /// Convenience function to compute Bayesian Blocks bin edges for event data
@@ -349,7 +499,6 @@ pub fn bayesian_blocks_with_errors<T: Float>(
 ) -> Result<Array1<T>, BayesianBlocksError> {
     BayesianBlocks::new()
         .with_prior(Prior::P0(T::from(p0).unwrap()))
-        .with_fitness(FitnessFunc::PointMeasures)
         .find_bins_with_errors(t, x, sigma)
 }
 
@@ -482,6 +631,99 @@ mod tests {
         assert_abs_diff_eq!(edges[5], 122.23210449952599, epsilon = 1e-9);
     }
 
+    /// Test repeated values against astropy reference
+    ///
+    /// Generated with:
+    /// ```python
+    /// from astropy.stats import bayesian_blocks
+    /// import numpy as np
+    /// i, j = np.triu_indices(30, 1)
+    /// edges = bayesian_blocks(np.sort(j - i), fitness='events', p0=0.05)
+    /// # Result: [1.0, 1.5, 13.5, 22.5, 29.0]
+    /// ```
+    #[test]
+    fn test_astropy_repeated_values() {
+        let t: Vec<f64> = (1..30)
+            .flat_map(|dt| std::iter::repeat_n(dt as f64, 30 - dt))
+            .collect();
+        let edges = bayesian_blocks(&t, 0.05).unwrap();
+        assert_eq!(edges.to_vec(), [1.0, 1.5, 13.5, 22.5, 29.0]);
+    }
+
+    #[test]
+    fn test_neighboring_floats() {
+        let mut t = vec![1.0_f64];
+        for _ in 0..20 {
+            t.push(t[t.len() - 1].next_up());
+        }
+        t.extend([2.0, 3.0, 4.0]);
+        let edges = bayesian_blocks(&t, 0.05).unwrap();
+        assert!(edges.windows(2).into_iter().all(|w| w[0] < w[1]));
+    }
+
+    fn total_fitness(edges: &[f64], n_before: &[usize], ncp_prior: f64, last: &[usize]) -> f64 {
+        let mut end = last.len();
+        let mut total = 0.0;
+        while end > 0 {
+            let start = last[end - 1];
+            let n = (n_before[end] - n_before[start]) as f64;
+            total += n * (n / (edges[end] - edges[start])).ln() - ncp_prior;
+            end = start;
+        }
+        total
+    }
+
+    fn best_total_fitness(edges: &[f64], n_before: &[usize], ncp_prior: f64) -> f64 {
+        let mut best = vec![0.0];
+        for end in 1..edges.len() {
+            let max = (0..end)
+                .map(|start| {
+                    let n = (n_before[end] - n_before[start]) as f64;
+                    best[start] + n * (n / (edges[end] - edges[start])).ln() - ncp_prior
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            best.push(max);
+        }
+        best[best.len() - 1]
+    }
+
+    #[test]
+    fn test_events_last_blocks_is_optimal() {
+        let mut seed = 0_u64;
+        let mut random = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        let check = |edges: &[f64], n_before: &[usize]| {
+            for ncp_prior in [0.0, 0.5, 3.0, 10.0] {
+                let last = events_last_blocks(edges, n_before, ncp_prior);
+                let actual = total_fitness(edges, n_before, ncp_prior, &last);
+                let desired = best_total_fitness(edges, n_before, ncp_prior);
+                assert_abs_diff_eq!(actual, desired, epsilon = 1e-9 * (1.0 + desired.abs()));
+            }
+        };
+
+        for i in 0..100 {
+            let n_cells = 1 + 3 * i;
+            let (mut edges, mut n_before) = (vec![0.0], vec![0]);
+            let mut width = 1.0;
+            for j in 0..n_cells {
+                if random() < 0.05 {
+                    width = (10.0 * random() - 5.0).exp();
+                }
+                edges.push(edges[j] + width * (0.01 - random().ln()));
+                n_before.push(n_before[j] + 1 + (3.0 * random()) as usize);
+            }
+            check(&edges, &n_before);
+        }
+
+        let edges: Vec<_> = (0..=300).map(|i| 0.1 * i as f64).collect();
+        let n_before: Vec<_> = (0..=300).collect();
+        check(&edges, &n_before);
+    }
+
     #[test]
     fn test_insufficient_data() {
         let empty: Vec<f64> = vec![];
@@ -527,6 +769,38 @@ mod tests {
 
         let edges = bayesian_blocks_with_errors(&t, &x, &sigma, 0.05).unwrap();
         assert!(edges.len() >= 2);
+    }
+
+    /// Test point measurements against astropy reference
+    ///
+    /// Generated with:
+    /// ```python
+    /// from astropy.stats import bayesian_blocks
+    /// import numpy as np
+    /// t = np.arange(50.0)
+    /// x = np.where(t < 25, 0.0, 0.1)
+    /// edges = bayesian_blocks(t, x, 0.1, fitness='measures', p0=0.05)
+    /// # Result: [0.0, 24.5, 49.0]
+    /// x = np.sin(0.1 * t)
+    /// sigma = 0.1 + 0.05 * (np.arange(50) % 4)
+    /// edges = bayesian_blocks(t, x, sigma, fitness='measures', p0=0.05)
+    /// # Result: [0.0, 2.5, 7.5, 24.5, 29.5, 34.5, 39.5, 49.0]
+    /// ```
+    #[test]
+    fn test_astropy_point_measures() {
+        let t: Vec<f64> = (0..50).map(|i| i as f64).collect();
+
+        let x: Vec<f64> = (0..50).map(|i| if i < 25 { 0.0 } else { 0.1 }).collect();
+        let edges = bayesian_blocks_with_errors(&t, &x, &[0.1; 50], 0.05).unwrap();
+        assert_eq!(edges.to_vec(), [0.0, 24.5, 49.0]);
+
+        let x: Vec<f64> = t.iter().map(|t| (0.1 * t).sin()).collect();
+        let sigma: Vec<f64> = (0..50).map(|i| 0.1 + 0.05 * (i % 4) as f64).collect();
+        let edges = bayesian_blocks_with_errors(&t, &x, &sigma, 0.05).unwrap();
+        assert_eq!(
+            edges.to_vec(),
+            [0.0, 2.5, 7.5, 24.5, 29.5, 34.5, 39.5, 49.0]
+        );
     }
 
     #[test]
