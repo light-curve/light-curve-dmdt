@@ -42,7 +42,7 @@ where
         |b| {
             b.iter(|| {
                 T::X_FOR_ERF.iter().for_each(|&x| {
-                    black_box(x.erf_eps_1over1e3());
+                    black_box(black_box(x).erf_eps_1over1e3());
                 })
             })
         },
@@ -52,7 +52,7 @@ where
         |b| {
             b.iter(|| {
                 T::X_FOR_ERF.iter().for_each(|&x| {
-                    black_box(x.libm_erf());
+                    black_box(black_box(x).libm_erf());
                 })
             })
         },
@@ -66,7 +66,7 @@ where
         |b| {
             b.iter(|| {
                 T::X_FOR_ERF.iter().for_each(|&x| {
-                    black_box(mathru::special::error::erf(x));
+                    black_box(mathru::special::error::erf(black_box(x)));
                 })
             })
         },
@@ -76,7 +76,7 @@ where
         |b| {
             b.iter(|| {
                 T::X_FOR_ERF.iter().for_each(|&x| {
-                    black_box(x.error());
+                    black_box(black_box(x).error());
                 })
             })
         },
@@ -96,7 +96,7 @@ where
         |b| {
             b.iter(|| {
                 T::X_FOR_ERFINV.iter().for_each(|&x| {
-                    black_box(mathru::special::error::erfinv(x));
+                    black_box(mathru::special::error::erfinv(black_box(x)));
                 })
             })
         },
@@ -110,7 +110,7 @@ where
         |b| {
             b.iter(|| {
                 T::X_FOR_ERFINV.iter().for_each(|&x| {
-                    black_box(x.inv_error());
+                    black_box(black_box(x).inv_error());
                 })
             })
         },
