@@ -211,14 +211,14 @@ impl<T: Float> BayesianBlocks<T> {
         let (_best, last) = (0..n).fold(
             (vec![T::neg_infinity(); n], vec![0usize; n]),
             |(mut best, mut last), r| {
-                // Fitness for block [k..=r]: (b_k^2) / (4 * a_k) where
+                // Fitness for block [k..=r]: (b_k^2) / (2 * a_k) where
                 // a_k = a_sum[r+1] - a_sum[k], b_k = b_sum[r+1] - b_sum[k]
                 let (i_max, max_val) = (0..=r)
                     .map(|k| {
                         let a_k = a_sum[r + 1] - a_sum[k];
                         let b_k = b_sum[r + 1] - b_sum[k];
                         let fitness = if a_k > T::zero() {
-                            (b_k * b_k) / (T::from(4.0).unwrap() * a_k)
+                            T::half() * b_k * b_k / a_k
                         } else {
                             T::zero()
                         };
@@ -794,6 +794,38 @@ mod tests {
 
         let edges = bayesian_blocks_with_errors(&t, &x, &sigma, 0.05).unwrap();
         assert!(edges.len() >= 2);
+    }
+
+    /// Test point measurements against astropy reference
+    ///
+    /// Generated with:
+    /// ```python
+    /// from astropy.stats import bayesian_blocks
+    /// import numpy as np
+    /// t = np.arange(50.0)
+    /// x = np.where(t < 25, 0.0, 0.1)
+    /// edges = bayesian_blocks(t, x, 0.1, fitness='measures', p0=0.05)
+    /// # Result: [0.0, 24.5, 49.0]
+    /// x = np.sin(0.1 * t)
+    /// sigma = 0.1 + 0.05 * (np.arange(50) % 4)
+    /// edges = bayesian_blocks(t, x, sigma, fitness='measures', p0=0.05)
+    /// # Result: [0.0, 2.5, 7.5, 24.5, 29.5, 34.5, 39.5, 49.0]
+    /// ```
+    #[test]
+    fn test_astropy_point_measures() {
+        let t: Vec<f64> = (0..50).map(|i| i as f64).collect();
+
+        let x: Vec<f64> = (0..50).map(|i| if i < 25 { 0.0 } else { 0.1 }).collect();
+        let edges = bayesian_blocks_with_errors(&t, &x, &[0.1; 50], 0.05).unwrap();
+        assert_eq!(edges.to_vec(), [0.0, 24.5, 49.0]);
+
+        let x: Vec<f64> = t.iter().map(|t| (0.1 * t).sin()).collect();
+        let sigma: Vec<f64> = (0..50).map(|i| 0.1 + 0.05 * (i % 4) as f64).collect();
+        let edges = bayesian_blocks_with_errors(&t, &x, &sigma, 0.05).unwrap();
+        assert_eq!(
+            edges.to_vec(),
+            [0.0, 2.5, 7.5, 24.5, 29.5, 34.5, 39.5, 49.0]
+        );
     }
 
     #[test]
