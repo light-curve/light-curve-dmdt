@@ -1,6 +1,6 @@
 [package]
 name = "light-curve-dmdt"
-version = "0.9.0"
+version = "0.10.0"
 description = "dm-dt maps generator library"
 readme = "../README.md"
 repository = "https://github.com/light-curve/light-curve-dmdt"
@@ -36,9 +36,9 @@ thiserror = "2"
 
 [dev-dependencies]
 approx = "0.7"
-criterion = "0.8"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support", "rayon"] }
 mathru = "0.16"
-special = "0.14"
+special = { version = "0.14", default-features = false, features = ["no_std"] }
 static_assertions = "1.1"
 
 [features]
