@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Build breaking** bump minimum supported Rust version to 1.98
+--
 
 ### Deprecated
 
@@ -30,6 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 --
+
+## [0.6.4] 2027-01-02
+
+### Changed
+
+- **Build breaking** bump minimum supported Rust version to 1.98 https://github.com/light-curve/light-curve-dmdt/pull/127
+- Bump `light-curve-dmdt` to 0.10.0
 
 ## [0.6.3] 2025-12-02
 

@@ -9,23 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Bayesian blocks algorithm for automatic dm-dt grid boundary selection
-  (Scargle et al. 2013), repeated values are counted together, as in astropy
-  https://github.com/light-curve/light-curve-dmdt/issues/1
-  - New module `bayesian_blocks` with `BayesianBlocks` struct and convenience functions
-  - `DmDt::from_auto_dt_linear_dm()` for automatic dt grid with linear dm grid
-  - `DmDt::from_auto_grids()` for automatic boundaries on both axes
+--
 
 ### Changed
 
-- **Build breaking** bump minimum supported Rust version to 1.98
-- **Breaking** new `fast-math` Cargo feature, enabled by default, uses "algebraic" floating-point
-  operators via the `reassoc` crate, so results may differ in the last digits
-- `DmDt::gausses()` and `DmDt::cond_prob()` are faster, they call `ErrorFunction::erf()` directly
-  instead of `ErrorFunction::normal_cdf()`
-- **Breaking** `ErfFloat` trait requires `num_traits::AsPrimitive<usize>`
-- `DmDt::points()` and `DmDt::dt_points()` are faster, they walk through dt grid borders instead of
-  calling `GridTrait::idx()` for each pair
+--
 
 ### Deprecated
 
@@ -42,6 +30,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 --
+
+## [0.10.0] 2027-01-02
+
+### Added
+
+- Bayesian blocks algorithm for automatic dm-dt grid boundary selection
+  (Scargle et al. 2013), repeated values are counted together, as in astropy
+  https://github.com/light-curve/light-curve-dmdt/issues/1
+  https://github.com/light-curve/light-curve-dmdt/pull/104 https://github.com/light-curve/light-curve-dmdt/pull/127
+  - New module `bayesian_blocks` with `BayesianBlocks` struct and convenience functions
+  - `DmDt::from_auto_dt_linear_dm()` for automatic dt grid with linear dm grid
+  - `DmDt::from_auto_grids()` for automatic boundaries on both axes
+
+### Changed
+
+- **Build breaking** bump minimum supported Rust version to 1.98 https://github.com/light-curve/light-curve-dmdt/pull/127
+- **Breaking** new `fast-math` Cargo feature, enabled by default, uses "algebraic" floating-point
+  operators via the `reassoc` crate, so results may differ in the last digits
+  https://github.com/light-curve/light-curve-dmdt/pull/127
+- `DmDt::gausses()` and `DmDt::cond_prob()` are faster, they call `ErrorFunction::erf()` directly
+  instead of `ErrorFunction::normal_cdf()` https://github.com/light-curve/light-curve-dmdt/pull/127
+- **Breaking** `ErfFloat` trait requires `num_traits::AsPrimitive<usize>`
+  https://github.com/light-curve/light-curve-dmdt/pull/127
+- `DmDt::points()` and `DmDt::dt_points()` are faster, they walk through dt grid borders instead of
+  calling `GridTrait::idx()` for each pair https://github.com/light-curve/light-curve-dmdt/pull/127
 
 ## [0.9.0] 2025-12-02
 
